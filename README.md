@@ -68,7 +68,7 @@ greenlight preflight . --exit-code              # non-zero on CRITICAL/HIGH
 
 | Scanner | Checks |
 |---------|--------|
-| metadata | app.json / Info.plist: name, version, bundle ID format, icon, privacy policy URL, purpose strings |
+| metadata | app.json / app.config.js / app.config.ts / Info.plist: name, version, bundle ID format, icon, privacy policy URL, purpose strings, Expo permission plugins used with no usage-description declared (neither expo.ios.infoPlist nor plugin-config form) |
 | codescan | 24 rules over Swift, Objective-C, React Native, and Expo source |
 | privacy | PrivacyInfo.xcprivacy completeness, Required Reason APIs, tracking SDKs vs ATT |
 | playscan | Google Play policy, target API deadline, restricted permissions, foreground service types, Play Billing version (Android projects only) |
@@ -185,6 +185,7 @@ On scope: a source scan reads the `AndroidManifest.xml` and Gradle files in your
 
 ```bash
 greenlight privacy /path/to/project
+greenlight privacy /path/to/project --format json
 ```
 
 Checks that PrivacyInfo.xcprivacy exists and is filled in, finds Required Reason APIs used in code and compares them against what the manifest declares, and cross-references detected tracking SDKs against your ATT implementation.

@@ -2,6 +2,7 @@ package preflight
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,18 +28,29 @@ func CheckLocalMetadata(projectPath string) ([]Finding, AppMeta) {
 	if data, err := os.ReadFile(appJSON); err == nil {
 		f, m := checkAppJSON(data)
 		findings = append(findings, f...)
+		findings = append(findings, checkExpoPermissionDeclarations(string(data), "app.json")...)
 		meta = m
 		meta.Source = "app.json"
 	}
 
-	// Try app.config.js/ts (check for presence, can't fully parse JS)
-	for _, name := range []string{"app.config.js", "app.config.ts"} {
+	// app.config.js/ts/json carry dynamic Expo config (ads modules, per-env
+	// plugin lists, etc). They can embed arbitrary JS, so they are never
+	// JSON-unmarshaled here — but the permission plugin list and the
+	// usage-description strings satisfying it are still plain source text
+	// (quoted plugin names, "NS*UsageDescription" keys, plugin-config fields
+	// like cameraPermission/locationWhenInUsePermission), so the same
+	// cross-reference regex scan that runs on app.json also runs on the raw
+	// file contents here.
+	for _, name := range []string{"app.config.js", "app.config.ts", "app.config.json"} {
 		configPath := filepath.Join(projectPath, name)
-		if _, err := os.Stat(configPath); err == nil {
-			if meta.Source == "" {
-				meta.Source = name
-			}
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			continue
 		}
+		if meta.Source == "" {
+			meta.Source = name
+		}
+		findings = append(findings, checkExpoPermissionDeclarations(string(data), name)...)
 	}
 
 	// Try native iOS Info.plist locations
@@ -233,6 +245,210 @@ func checkAppJSON(data []byte) ([]Finding, AppMeta) {
 	}
 
 	return findings, meta
+}
+
+// expoPermissionSpec cross-references one iOS permission category against the
+// Expo plugins/packages that gate it and the two independent ways Expo lets a
+// developer satisfy its usage-description requirement: a plain
+// expo.ios.infoPlist "NS*UsageDescription" key, or the permission message
+// passed straight into the plugin's own config tuple (e.g.
+// ["expo-camera", {"cameraPermission": "..."}]), which Expo's prebuild writes
+// into Info.plist at build time without ever appearing under infoPlist in
+// source. A static scan that only looks for the infoPlist form (as the native
+// Info.plist checks in this package and in internal/codescan do) flags every
+// app using the plugin-config form as "missing" even though it is fully
+// compliant — so both forms count as "declared" here, and only an app with
+// neither is flagged.
+type expoPermissionSpec struct {
+	name          string   // human-readable permission name for the finding title
+	moduleNames   []string // Expo plugin / npm package names that signal the permission is used
+	infoPlistKeys []string // expo.ios.infoPlist / Info.plist NS*UsageDescription key(s) that satisfy it
+	pluginFields  []string // plugin-config field name(s) that also satisfy it
+}
+
+var expoPermissionSpecs = []expoPermissionSpec{
+	{
+		name:          "Camera",
+		moduleNames:   []string{"expo-camera", "expo-barcode-scanner", "react-native-vision-camera"},
+		infoPlistKeys: []string{"NSCameraUsageDescription"},
+		pluginFields:  []string{"cameraPermission"},
+	},
+	{
+		// expo-av / expo-audio cover playback as well as recording, and
+		// playback-only use (the common case) never needs
+		// NSMicrophoneUsageDescription — including them here produced real
+		// false positives against portfolio apps that only play audio
+		// (done/mobile/ayah, done/mobile/vertex), so only the unambiguously
+		// recording-only module triggers this one.
+		name:          "Microphone",
+		moduleNames:   []string{"expo-speech-recognition"},
+		infoPlistKeys: []string{"NSMicrophoneUsageDescription"},
+		pluginFields:  []string{"microphonePermission"},
+	},
+	{
+		name:          "Photo Library",
+		moduleNames:   []string{"expo-image-picker", "expo-media-library"},
+		infoPlistKeys: []string{"NSPhotoLibraryUsageDescription", "NSPhotoLibraryAddUsageDescription"},
+		pluginFields:  []string{"photosPermission", "savePhotosPermission"},
+	},
+	{
+		name:          "Location",
+		moduleNames:   []string{"expo-location"},
+		infoPlistKeys: []string{"NSLocationWhenInUseUsageDescription", "NSLocationAlwaysAndWhenInUseUsageDescription", "NSLocationAlwaysUsageDescription"},
+		pluginFields:  []string{"locationWhenInUsePermission", "locationAlwaysAndWhenInUsePermission", "locationAlwaysPermission"},
+	},
+	{
+		name:          "Contacts",
+		moduleNames:   []string{"expo-contacts"},
+		infoPlistKeys: []string{"NSContactsUsageDescription"},
+		pluginFields:  []string{"contactsPermission"},
+	},
+	{
+		name:          "Calendar",
+		moduleNames:   []string{"expo-calendar"},
+		infoPlistKeys: []string{"NSCalendarsUsageDescription", "NSCalendarsFullAccessUsageDescription", "NSCalendarsWriteOnlyAccessUsageDescription"},
+		pluginFields:  []string{"calendarPermission"},
+	},
+	{
+		name:          "Reminders",
+		moduleNames:   []string{"expo-calendar"},
+		infoPlistKeys: []string{"NSRemindersUsageDescription", "NSRemindersFullAccessUsageDescription"},
+		pluginFields:  []string{"remindersPermission"},
+	},
+	{
+		name:          "Apple Health",
+		moduleNames:   []string{"react-native-health", "expo-health-connect"},
+		infoPlistKeys: []string{"NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription", "NSHealthClinicalHealthRecordsShareUsageDescription"},
+		pluginFields:  []string{"healthSharePermission", "healthUpdatePermission", "healthClinicalHealthRecordsShareUsagePermission"},
+	},
+	{
+		name:          "App Tracking Transparency",
+		moduleNames:   []string{"expo-tracking-transparency"},
+		infoPlistKeys: []string{"NSUserTrackingUsageDescription"},
+		pluginFields:  []string{"userTrackingPermission"},
+	},
+	{
+		name:          "Motion & Fitness",
+		moduleNames:   []string{"expo-sensors"},
+		infoPlistKeys: []string{"NSMotionUsageDescription"},
+		pluginFields:  []string{"motionPermission"},
+	},
+	{
+		name:          "Bluetooth",
+		moduleNames:   []string{"react-native-ble-plx", "react-native-ble-manager"},
+		infoPlistKeys: []string{"NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription"},
+		pluginFields:  []string{"bluetoothAlwaysPermission", "bluetoothPeripheralPermission"},
+	},
+	{
+		name:          "Face ID",
+		moduleNames:   []string{"expo-local-authentication"},
+		infoPlistKeys: []string{"NSFaceIDUsageDescription"},
+		pluginFields:  []string{"faceIDPermission"},
+	},
+	{
+		name:          "Speech Recognition",
+		moduleNames:   []string{"expo-speech-recognition", "@react-native-voice/voice"},
+		infoPlistKeys: []string{"NSSpeechRecognitionUsageDescription"},
+		pluginFields:  []string{"speechRecognitionPermission"},
+	},
+}
+
+// moduleNameRE caches the compiled "is this module name referenced as a
+// quoted string literal" regex per module so repeated calls across app.json /
+// app.config.js / app.config.ts don't recompile it.
+var moduleNameRE = map[string]*regexp.Regexp{}
+
+func moduleReferenced(content, name string) bool {
+	re, ok := moduleNameRE[name]
+	if !ok {
+		re = regexp.MustCompile(`["']` + regexp.QuoteMeta(name) + `["']`)
+		moduleNameRE[name] = re
+	}
+	return re.MatchString(content)
+}
+
+// pluginFieldRE caches the compiled "is this plugin config field assigned a
+// string value" regex per field name.
+var pluginFieldRE = map[string]*regexp.Regexp{}
+
+func pluginFieldAssigned(content, field string) bool {
+	re, ok := pluginFieldRE[field]
+	if !ok {
+		// Matches both JSON ("cameraPermission": "...") and JS object
+		// (cameraPermission: "...") shapes; requires a non-empty string so a
+		// field explicitly set to false/"" (the app opting out, as Wearday
+		// does for microphonePermission: false) does not count as declared.
+		re = regexp.MustCompile(`["']?` + regexp.QuoteMeta(field) + `["']?\s*:\s*["'][^"']+["']`)
+		pluginFieldRE[field] = re
+	}
+	return re.MatchString(content)
+}
+
+// checkExpoPermissionDeclarations cross-references every permission-gated
+// Expo plugin or native package referenced in an Expo config file against the
+// usage-description evidence that would satisfy Apple's 5.1.1 requirement for
+// it. It is the Expo-config analogue of internal/codescan's PlistKeyRule,
+// which only ever inspects a native Info.plist and only checks a key that is
+// already present for being empty — it has no way to notice a permission
+// plugin that was added with no usage-description string anywhere at all,
+// which is exactly the gap this closes for Expo-managed apps (app.json,
+// app.config.js, app.config.ts).
+func checkExpoPermissionDeclarations(content, relPath string) []Finding {
+	var findings []Finding
+	reported := map[string]bool{} // de-dupe: two moduleNames can map to the same permission name
+	for _, spec := range expoPermissionSpecs {
+		if reported[spec.name] {
+			continue
+		}
+
+		var matchedModule string
+		for _, mod := range spec.moduleNames {
+			if moduleReferenced(content, mod) {
+				matchedModule = mod
+				break
+			}
+		}
+		if matchedModule == "" {
+			continue
+		}
+
+		declared := false
+		for _, key := range spec.infoPlistKeys {
+			if strings.Contains(content, key) {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			for _, field := range spec.pluginFields {
+				if pluginFieldAssigned(content, field) {
+					declared = true
+					break
+				}
+			}
+		}
+		if declared {
+			continue
+		}
+
+		reported[spec.name] = true
+		findings = append(findings, Finding{
+			Source:    "metadata",
+			Severity:  "CRITICAL",
+			Guideline: "5.1.1",
+			Title:     fmt.Sprintf("%s permission used but undeclared: %s", spec.name, matchedModule),
+			Detail: fmt.Sprintf(
+				"%q is referenced in %s, but none of its usage-description keys (%s) appear under expo.ios.infoPlist, and none of the plugin's own permission-message fields (%s) are set. iOS terminates the app the instant the permission API is called without a declared purpose string — a runtime crash, not a soft denial — and App Review hits it on the exact flow the string was supposed to cover.",
+				matchedModule, relPath, strings.Join(spec.infoPlistKeys, ", "), strings.Join(spec.pluginFields, ", "),
+			),
+			Fix: fmt.Sprintf(
+				"Add one of %s under expo.ios.infoPlist in app.json, or pass the permission message directly in %q's own plugin config (e.g. [\"%s\", {\"%s\": \"...\"}]).",
+				strings.Join(spec.infoPlistKeys, ", "), matchedModule, matchedModule, spec.pluginFields[0],
+			),
+			File: relPath,
+		})
+	}
+	return findings
 }
 
 func checkInfoPlistLocal(data []byte, plistPath, projectPath string) ([]Finding, AppMeta) {
