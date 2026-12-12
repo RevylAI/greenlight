@@ -68,7 +68,7 @@ greenlight preflight . --exit-code              # non-zero on CRITICAL/HIGH
 
 | Scanner | Checks |
 |---------|--------|
-| metadata | app.json / Info.plist: name, version, bundle ID format, icon, privacy policy URL, purpose strings |
+| metadata | app.json / app.config.js / app.config.ts / Info.plist: name, version, bundle ID format, icon, privacy policy URL, purpose strings, Expo permission plugins used with no usage-description declared (neither expo.ios.infoPlist nor plugin-config form) |
 | codescan | 24 rules over Swift, Objective-C, React Native, and Expo source |
 | privacy | PrivacyInfo.xcprivacy completeness, Required Reason APIs, tracking SDKs vs ATT |
 | playscan | Google Play policy, target API deadline, restricted permissions, foreground service types, Play Billing version (Android projects only) |
