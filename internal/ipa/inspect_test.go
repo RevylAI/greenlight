@@ -150,3 +150,71 @@ func TestInspectParsesXMLPlistAndReportsMissingIcon(t *testing.T) {
 		t.Errorf("expected missing privacy manifest finding; got %v", titles(res))
 	}
 }
+
+// A launch screen can be a storyboard file or an Info.plist key. SwiftUI apps
+// usually ship only an empty UILaunchScreen dictionary (#42).
+func TestInspectLaunchScreen(t *testing.T) {
+	const storyboard = "Payload/Example.app/Base.lproj/LaunchScreen.storyboardc/Info.plist"
+
+	cases := []struct {
+		name     string
+		key      string
+		value    interface{}
+		file     string
+		wantWarn bool
+	}{
+		{name: "storyboard file only", file: storyboard},
+		{name: "empty UILaunchScreen", key: "UILaunchScreen", value: map[string]interface{}{}},
+		{name: "UILaunchScreen", key: "UILaunchScreen", value: map[string]interface{}{"UIColorName": "LaunchBackground"}},
+		{name: "UILaunchScreens", key: "UILaunchScreens", value: map[string]interface{}{
+			"UILaunchScreenDefinitions": []interface{}{
+				map[string]interface{}{"UILaunchScreenIdentifier": "default"},
+			},
+		}},
+		{name: "UILaunchStoryboards", key: "UILaunchStoryboards", value: map[string]interface{}{
+			"UILaunchStoryboardDefinitions": []interface{}{
+				map[string]interface{}{"UILaunchStoryboardFile": "Splash"},
+			},
+		}},
+		{name: "UILaunchStoryboardName", key: "UILaunchStoryboardName", value: "Splash"},
+		{name: "empty UILaunchStoryboardName", key: "UILaunchStoryboardName", value: "", wantWarn: true},
+		{name: "none", wantWarn: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			info := map[string]interface{}{"CFBundleIdentifier": "com.example.app"}
+			if tc.key != "" {
+				info[tc.key] = tc.value
+			}
+			entries := map[string][]byte{
+				"Payload/Example.app/Info.plist": marshalPlist(t, info, plist.BinaryFormat),
+			}
+			if tc.file != "" {
+				entries[tc.file] = []byte("x")
+			}
+
+			res, err := Inspect(buildIPA(t, entries))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hasFinding(res, "No launch storyboard"); got != tc.wantWarn {
+				t.Errorf("launch screen warning = %v, want %v; got %v", got, tc.wantWarn, titles(res))
+			}
+		})
+	}
+}
+
+// An Info.plist that can't be read says nothing about the launch screen, so the
+// warning stays.
+func TestInspectLaunchScreenUnreadablePlist(t *testing.T) {
+	res, err := Inspect(buildIPA(t, map[string][]byte{
+		"Payload/Example.app/Info.plist": []byte("bplist00junk"),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasFinding(res, "Could not parse Info.plist") || !hasFinding(res, "No launch storyboard") {
+		t.Errorf("expected the parse and launch screen findings; got %v", titles(res))
+	}
+}

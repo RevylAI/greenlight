@@ -22,7 +22,7 @@ Checks:
   • Info.plist completeness (required keys, purpose strings)
   • App Transport Security configuration
   • App icon presence and sizes
-  • Launch storyboard presence
+  • Launch screen presence (storyboard or Info.plist key)
   • App size vs cellular download limit
   • Embedded framework privacy manifests
   • Purpose string quality (empty, vague)
