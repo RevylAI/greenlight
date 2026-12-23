@@ -201,7 +201,7 @@ Plists are parsed for real, binary and XML both, rather than string-matched. Ins
 - Info.plist completeness and purpose string quality
 - App Transport Security configuration
 - App icon presence and sizes, including icons that live in Assets.car
-- Launch storyboard presence
+- Launch screen presence, as a storyboard or an Info.plist key
 - App size against the 200 MB cellular download limit
 - Embedded framework privacy manifests
 

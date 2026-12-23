@@ -56,7 +56,7 @@ func Inspect(ipaPath string) (*InspectResult, error) {
 		files           = make(map[string]*zip.File)
 		hasInfoPlist    bool
 		hasPrivacyInfo  bool
-		hasLaunchSB     bool
+		hasLaunchScreen bool
 		hasAppIcon      bool
 		hasAssetCatalog bool
 		iconCount       int
@@ -103,7 +103,7 @@ func Inspect(ipaPath string) (*InspectResult, error) {
 			// shipping loose AppIcon*.png files.
 			hasAssetCatalog = true
 		case strings.Contains(rel, "LaunchScreen") || strings.Contains(rel, "LaunchStoryboard"):
-			hasLaunchSB = true
+			hasLaunchScreen = true
 		case strings.HasPrefix(rel, "AppIcon") || strings.Contains(rel, "AppIcon"):
 			hasAppIcon = true
 			if strings.HasSuffix(rel, ".png") {
@@ -126,8 +126,8 @@ func Inspect(ipaPath string) (*InspectResult, error) {
 			Detail:    "The app bundle does not contain an Info.plist file.",
 			Fix:       "This indicates a broken build. Rebuild your app.",
 		})
-	} else {
-		result.checkInfoPlist(files, appDir)
+	} else if result.checkInfoPlist(files, appDir) {
+		hasLaunchScreen = true
 	}
 
 	// 2. PrivacyInfo.xcprivacy (required since Spring 2024)
@@ -143,14 +143,15 @@ func Inspect(ipaPath string) (*InspectResult, error) {
 		result.checkPrivacyManifest(files, appDir)
 	}
 
-	// 3. Launch storyboard
-	if !hasLaunchSB {
+	// 3. Launch screen. A bundled storyboard OR an Info.plist launch screen key
+	// both count.
+	if !hasLaunchScreen {
 		result.Findings = append(result.Findings, Finding{
 			Severity:  "WARN",
 			Guideline: "4.2",
 			Title:     "No launch storyboard detected",
-			Detail:    "Apps must use a launch storyboard (not a static launch image) for all device sizes.",
-			Fix:       "Add a LaunchScreen.storyboard to your project.",
+			Detail:    "Apps must use a launch storyboard or an Info.plist launch screen (not a static launch image) for all device sizes.",
+			Fix:       "Add a LaunchScreen.storyboard to your project, or set UILaunchScreen in your Info.plist.",
 		})
 	}
 
@@ -253,7 +254,9 @@ func parsePlist(files map[string]*zip.File, name string) (map[string]interface{}
 	return m, nil
 }
 
-func (r *InspectResult) checkInfoPlist(files map[string]*zip.File, appDir string) {
+// checkInfoPlist runs the Info.plist checks and reports whether the plist
+// configures a launch screen.
+func (r *InspectResult) checkInfoPlist(files map[string]*zip.File, appDir string) bool {
 	m, err := parsePlist(files, appDir+"Info.plist")
 	if err != nil {
 		r.Findings = append(r.Findings, Finding{
@@ -261,7 +264,7 @@ func (r *InspectResult) checkInfoPlist(files map[string]*zip.File, appDir string
 			Title:    "Could not parse Info.plist",
 			Detail:   fmt.Sprintf("Info.plist is present but could not be decoded (%v); skipping its checks.", err),
 		})
-		return
+		return false
 	}
 
 	if s := stringValue(m, "CFBundleIdentifier"); s != "" {
@@ -335,6 +338,21 @@ func (r *InspectResult) checkInfoPlist(files map[string]*zip.File, appDir string
 			})
 		}
 	}
+
+	return declaresLaunchScreen(m)
+}
+
+// declaresLaunchScreen reports whether an Info.plist sets up a launch screen,
+// using the four keys App Store Connect accepts (Apple TN3208). New SwiftUI apps
+// get an empty UILaunchScreen dictionary by default, so the key being present is
+// enough.
+func declaresLaunchScreen(m map[string]interface{}) bool {
+	for _, key := range []string{"UILaunchScreen", "UILaunchScreens", "UILaunchStoryboards"} {
+		if _, ok := m[key]; ok {
+			return true
+		}
+	}
+	return stringValue(m, "UILaunchStoryboardName") != ""
 }
 
 func (r *InspectResult) checkPrivacyManifest(files map[string]*zip.File, appDir string) {
