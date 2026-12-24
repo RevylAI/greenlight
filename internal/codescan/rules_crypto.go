@@ -47,7 +47,7 @@ func cryptoComplianceRules() []Rule {
 				// the bare-name alternatives; an optional /subpath catches
 				// `viem/chains`. The quotes bound the token so `web3` can't match
 				// `web3modal`.
-				regexp.MustCompile(`(?i)['"](ethers|@ethersproject/[\w-]+|viem|wagmi|@wagmi/[\w-]+|web3|@reown/appkit[\w-]*|@walletconnect/[\w-]+|@privy-io/[\w-]+|@web3auth/[\w-]+|@magic-sdk/[\w-]+|@dynamic-labs/[\w-]+|@solana/web3\.js|@coinbase/wallet-sdk|@rainbow-me/[\w-]+|thirdweb|@web3-onboard/[\w-]+|bitcoinjs-lib|@trustwallet/[\w-]+)(/[\w./-]+)?['"]`),
+				regexp.MustCompile(`(?i)['"](ethers|@ethersproject/[\w-]+|viem|wagmi|@wagmi/[\w-]+|web3|@reown/appkit[\w-]*|@walletconnect/[\w-]+|@privy-io/[\w-]+|@web3auth/[\w-]+|@magic-sdk/[\w-]+|@dynamic-labs/[\w-]+|@solana/web3\.js|@coinbase/wallet-sdk|@rainbow-me/[\w-]+|thirdweb|@web3-onboard/[\w-]+|bitcoinjs-lib|nanocurrency(?:-web)?|@trustwallet/[\w-]+)(/[\w./-]+)?['"]`),
 				// Native (Swift/ObjC) wallet libraries, anchored to an import so a
 				// bare `WalletCore` identifier (Apple Wallet / loyalty code) or a
 				// mention in prose doesn't fire.
