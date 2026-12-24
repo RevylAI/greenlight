@@ -33,6 +33,8 @@ func TestCryptoWalletOrgAccount(t *testing.T) {
 		jsonCtx(`    "@web3-onboard/core": "2.0.0",`),
 		tsCtx(`import { createWalletClient } from "viem";`),
 		tsCtx(`import { Connection } from "@solana/web3.js";`),
+		jsonCtx(`    "nanocurrency": "^2.5.0",`),                   // Nano (XNO) key/block library
+		tsCtx(`import { wallet, block } from "nanocurrency-web";`), // Nano (XNO) web wallet library
 		tsCtx(`import { useAccount } from 'wagmi/actions';`),
 		swiftCtx(`import WalletCore`),
 		objcCtx(`#import <WalletCore/WalletCore.h>`),
@@ -46,6 +48,7 @@ func TestCryptoWalletOrgAccount(t *testing.T) {
 	noFire := []FileContext{
 		jsonCtx(`    "web3modal-legacy-unrelated": "1.0.0",`), // quotes bound the token: web3 != web3modal...
 		jsonCtx(`    "react-native": "0.83.6",`),
+		jsonCtx(`    "nanocurrency-tools-unrelated": "1.0.0",`), // quotes bound the token: nanocurrency != nanocurrency-tools...
 		tsCtx(`import axios from "axios";`),
 		tsCtx(`const etherealMessage = "hello";`),              // "ethers" must be the whole quoted token
 		swiftCtx(`let pass = WalletCore.makeApplePass()`),      // bare WalletCore identifier (Apple Wallet) — needs `import`
