@@ -341,18 +341,24 @@ func findInfoPlists(projectPath string) []string {
 			return nil
 		}
 		if info.IsDir() {
-			if skipDirs[info.Name()] {
+			name := info.Name()
+			if skipDirs[name] {
 				return filepath.SkipDir
+			}
+			// Match test and example directories, not words like Contest or Latest.
+			if path != projectPath {
+				switch strings.ToLower(name) {
+				case "test", "tests", "example", "examples":
+					return filepath.SkipDir
+				}
+				if strings.HasSuffix(name, "Tests") {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
-		if strings.ToLower(info.Name()) == "info.plist" {
-			// Skip test/example plists
-			rel, _ := filepath.Rel(projectPath, path)
-			lower := strings.ToLower(rel)
-			if !strings.Contains(lower, "test") && !strings.Contains(lower, "example") {
-				results = append(results, path)
-			}
+		if strings.EqualFold(info.Name(), "Info.plist") {
+			results = append(results, path)
 		}
 		return nil
 	})
